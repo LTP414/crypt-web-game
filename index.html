@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RPG Game Login</title>
+    <script src="crypto-js.min.js"></script>
+    <style>
+        body { font-family: sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; background: #222; color: #fff; margin:0; overflow: hidden; }
+        #game-container { width: 100%; height: 100%; display: none; position: relative; }
+        iframe { width: 100%; height: 100%; border: none; display: block; }
+        
+        /* 登录框样式 */
+        .login-box { text-align: center; background: #333; padding: 2rem; border-radius: 8px; box-shadow: 0 4px 15px rgba(0,0,0,0.5); max-width: 90%; }
+        .input-group { margin: 15px 0; text-align: left; }
+        .input-group label { display: block; margin-bottom: 5px; color: #ccc; font-size: 0.9em; }
+        input[type="text"], input[type="password"] { padding: 10px; width: 100%; box-sizing: border-box; border-radius: 4px; border: 1px solid #555; background: #444; color: white; }
+        input[type="file"] { padding: 10px 0; width: 100%; color: #ccc; }
+        
+        button.start-btn { padding: 12px 30px; cursor: pointer; background: #4CAF50; color: white; border: none; border-radius: 4px; font-size: 16px; transition: background 0.3s; width: 100%; }
+        button.start-btn:hover { background: #45a049; }
+        
+        #loading { display: none; color: #aaa; margin-top: 15px; font-size: 0.9em; }
+
+        /* --- 虚拟按键样式 --- */
+        #virtual-controls {
+            position: fixed; bottom: 20px; width: 100%; z-index: 1000;
+            display: flex; justify-content: space-between; padding: 0 20px;
+            pointer-events: none; box-sizing: border-box;
+        }
+        .control-group { display: flex; gap: 15px; pointer-events: auto; }
+        #virtual-controls button {
+            width: 60px; height: 60px; border-radius: 50%;
+            border: 2px solid rgba(255, 255, 255, 0.3);
+            background-color: rgba(0, 0, 0, 0.3);
+            color: rgba(255,255,255,0.8);
+            font-size: 18px; font-weight: bold;
+            cursor: pointer; user-select: none; -webkit-user-select: none;
+            touch-action: manipulation; transition: background-color 0.1s;
+        }
+        #virtual-controls button:active, #virtual-controls button.active {
+            background-color: rgba(255, 255, 255, 0.3);
+        }
+        #right-controls { flex-direction: column; align-items: flex-end; gap: 10px; }
+        #right-controls button { width: 55px; height: 55px; }
+    </style>
+</head>
+<body>
+
+    <div class="login-box" id="loginBox">
+        <h2>加载游戏</h2>
+        
+        <div class="input-group">
+            <label>1. 选择游戏文件 (game.dat)</label>
+            <input type="file" id="fileInput" accept=".dat">
+        </div>
+
+        <div class="input-group">
+            <label>2. 输入解密密码</label>
+            <input type="password" id="password" placeholder="请输入密码">
+        </div>
+        
+        <button class="start-btn" onclick="startGame()">开始游戏</button>
+        <div id="loading">正在读取文件并解密...<br>请勿关闭页面</div>
+    </div>
+
+    <div id="game-container">
+        <iframe id="gameFrame"></iframe>
+    </div>
+
+    <div id="virtual-controls">
+        <div id="left-controls" class="control-group">
+            <button data-key-code="90" data-key-name="Z">Z</button>
+            <button data-key-code="88" data-key-name="X">X</button>
+            <button data-key-code="67" data-key-name="C">C</button>
+        </div>
+        <div id="right-controls" class="control-group">
+            <button data-key-code="38" data-key-name="ArrowUp">▲</button>
+            <button data-key-code="40" data-key-name="ArrowDown">▼</button>
+            <button data-key-code="72" data-key-name="H">H</button>
+            <button data-key-code="27" data-key-name="Escape">ESC</button>
+        </div>
+    </div>
+
+    <script>
+        async function startGame() {
+
+            if (!('serviceWorker' in navigator)) {
+                throw new Error("你的浏览器不支持 Service Worker，无法运行此游戏。");
+            }
+
+            const registration = await navigator.serviceWorker.register('./sw.js');
+            await navigator.serviceWorker.ready.then(registration => {
+                console.log('Service worker ready and controlling page:', registration.active);
+            });
+
+            if (!navigator.serviceWorker.controller) {
+                if (registration.active && registration.waiting) {
+                    registration.waiting.postMessage('skipWaiting');
+                    console.log("Service Worker 正在等待激活，请稍候...");
+                }
+                 
+                await new Promise((resolve) => {
+                    const checkController = () => {
+                        if (navigator.serviceWorker.controller) {
+                            resolve();
+                        } else {
+                            setTimeout(checkController, 500); 
+                        }
+                    };
+                    checkController();
+                });
+            }
+
+            const gameContainer = document.getElementById('game-container');
+
+            const loading = document.getElementById('loading');
+            const loginBox = document.getElementById('loginBox');
+            const fileInput = document.getElementById('fileInput');
+            const passwordInput = document.getElementById('password');
+            
+            const file = fileInput.files[0];
+            const password = passwordInput.value;
+
+            if (!file) return alert("请先选择 game.dat 文件");
+            if (!password) return alert("请输入密码");
+
+            loading.style.display = 'block';
+
+            try {
+                // const response = await fetch('./game.dat');
+                // if (!response.ok) throw new Error("无法加载游戏文件 game.dat");
+                // const encryptedBytes = await response.bytes();
+
+
+                const encryptedBytes = await new Promise((resolve, reject) => {
+                    const reader = new FileReader();
+                    reader.onload = (e) => resolve(e.target.result);
+                    reader.onerror = (e) => reject(e);
+                    reader.readAsArrayBuffer(file);
+                });
+
+                const blob = new Blob([encryptedBytes], { type: 'application/octet-stream' });
+
+                const loadedBase64 = await new Promise((resolve) => {
+                    const reader = new FileReader();
+                    reader.onloadend = () => {
+                        const base64Content = reader.result.split(',')[1];
+                        resolve(base64Content);
+                    };
+                    reader.readAsDataURL(blob);
+                });
+
+                // 3. 解密
+                const decrypted = CryptoJS.AES.decrypt(loadedBase64, password);
+                
+                // 将解密后的 WordArray 转换为 Uint8Array
+                const u8array = convertWordArrayToUint8Array(decrypted);
+                
+                if (u8array.length === 0) throw new Error("密码错误或解密失败");
+
+                // 4. 发送数据给 Service Worker
+                const messageChannel = new MessageChannel();
+                messageChannel.port1.onmessage = (event) => {
+                    if (event.data.status === 'ok') {
+                        // 5. 启动游戏
+                        loading.style.display = 'none';
+                        loginBox.style.display = 'none';
+                        gameContainer.style.display = 'block';
+                        // 加载虚拟路径
+                        document.getElementById('gameFrame').src = './play/index.html';
+                    } else {
+                        alert("游戏加载失败（ZIP 解析错误），可能是密码错误。");
+                        loading.style.display = 'none';
+                    }
+                };
+
+                // 发送给 SW
+                navigator.serviceWorker.controller.postMessage(
+                    { type: 'LOAD_ZIP', payload: u8array }, 
+                    [messageChannel.port2]
+                );
+
+            } catch (err) {
+                console.error(err);
+                alert("错误: " + err.message);
+                loading.style.display = 'none';
+            }
+        }
+
+        // 辅助函数：CryptoJS WordArray 转 Uint8Array
+        function convertWordArrayToUint8Array(wordArray) {
+            const len = wordArray.sigBytes;
+            const words = wordArray.words;
+            const u8 = new Uint8Array(len);
+            for (let i = 0; i < len; i++) {
+                const byte = (words[i >>> 2] >>> (24 - (i % 4) * 8)) & 0xff;
+                u8[i] = byte;
+            }
+            return u8;
+        }
+    </script>
+    <script src="control.js"></script>
+</body>
+</html>
