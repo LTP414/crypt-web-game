@@ -54,7 +54,7 @@ self.addEventListener('fetch', (event) => {
                     
                     // 2. 构造注入脚本的标签
                     // 注意：这里的 URL 需要是 SW 能够访问到的真实文件路径
-                    const scriptTag = `<script src="/inject.js"></script>`; 
+                    const scriptTag = `<script src="inject.js"></script>`; 
                     
                     // 3. 注入脚本：找到 </head> 标签前注入
                     if (htmlContent.includes('</head>')) {
