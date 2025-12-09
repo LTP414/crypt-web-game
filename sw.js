@@ -2,6 +2,44 @@
 importScripts('jszip.min.js');
 
 let zipCache = null;
+const injector = `
+console.log("[SW Injector] Script injected successfully Loaded.");
+
+const injectedKeyStates = {};
+
+function simulateInjectedKeyEvent(type, keyName, keyCode) {
+    const event = new KeyboardEvent(type, {
+        key: keyName,
+        code: keyName.length === 1 ? 'Key' + keyName : keyName, // 例如 'Z' -> 'KeyZ'
+        keyCode: keyCode,
+        which: keyCode,
+        bubbles: true,
+        cancelable: true,
+    });
+    document.dispatchEvent(event);
+    console.log(\`[INJECTOR] Dispatching \${type} for \${keyName}\`);
+}
+
+window.addEventListener('message', (event) => {
+    if (event.origin !== window.location.origin) return;
+
+    const { type, keyName, keyCode } = event.data;
+
+    if (type === 'KEY_EVENT') {
+        if (event.data.action === 'press') {
+            if (!injectedKeyStates[keyName]) {
+                simulateInjectedKeyEvent('keydown', keyName, keyCode);
+                injectedKeyStates[keyName] = true;
+            }
+        } else if (event.data.action === 'release') {
+            if (injectedKeyStates[keyName]) {
+                simulateInjectedKeyEvent('keyup', keyName, keyCode);
+                injectedKeyStates[keyName] = false;
+            }
+        }
+    }
+});
+`;
 
 self.addEventListener('install', (event) => {
     self.skipWaiting();
@@ -54,7 +92,7 @@ self.addEventListener('fetch', (event) => {
                     
                     // 2. 构造注入脚本的标签
                     // 注意：这里的 URL 需要是 SW 能够访问到的真实文件路径
-                    const scriptTag = `<script src="inject.js"></script>`; 
+                    const scriptTag = `<script>${injector}</script>`; 
                     
                     // 3. 注入脚本：找到 </head> 标签前注入
                     if (htmlContent.includes('</head>')) {
